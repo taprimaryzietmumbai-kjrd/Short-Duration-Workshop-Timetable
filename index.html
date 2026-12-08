@@ -103,12 +103,12 @@ td{padding:9px;font-size:13px;line-height:1.35}.date{background:#edf3f7;text-ali
 <label style="font-size:13px;font-weight:bold">Title of the Workshop <input id="workshopTitleInput" type="text" placeholder="Type the workshop title" aria-label="Title of the workshop" style="padding:7px;border:1px solid #b9c7d1;border-radius:5px;min-width:260px"></label>
 <span style="margin-right:auto;font-size:13px"><b>Digital timetable:</b> add hyperlinks directly below the relevant session.</span>
 <button class="save" onclick="saveAndSync()">💾 Save Resources</button>
-<button class="save" onclick="syncAllToSheet()">📊 Sync to Google Sheet</button>
+
 <button class="print" onclick="loadFromSheet()">🔄 Load from Google Sheet</button>
 <button class="print" onclick="refreshMatrixData()">↻ Refresh Matrix</button>
 <button class="print" onclick="generateCurrentPDF()">📄 Generate Current PDF</button>
 <button class="print" onclick="window.print()">🖨 Print</button>
-<button class="print" onclick="setupSheet()">⚙ Sheet Setup</button>
+
 <button class="print" onclick="clearAll()">↺ Clear Saved Links</button>
 <span id="sheetStatus" style="font-size:11px;font-weight:bold;color:#596773"></span></div>
 
@@ -196,10 +196,10 @@ td{padding:9px;font-size:13px;line-height:1.35}.date{background:#edf3f7;text-ali
   <h2>Session Planning Matrix — 5 Days × Morning Assembly + 4 Sessions</h2>
   <p>Edit Morning Assembly and all four sessions for each day. Enter the heading, speaker name, designation, and organization. Select <b>Apply to Timetable</b> to update the schedule below. When entering data in the Google Sheet, use Session 1 = Morning Assembly, 2 = Session–1, 3 = Session–2, 4 = Session–3, and 5 = Session–4. Enter each date/session combination only once.</p>
   <div id="matrixGrid" class="matrixGrid"></div>
-  <div class="matrixActions"><button type="button" id="applyMatrixButton" class="save" onclick="applySessionMatrix()" disabled>Apply to Timetable</button><button type="button" id="saveMatrixButton" class="print" onclick="saveSessionMatrix()" disabled>Save Matrix</button><button type="button" class="print" onclick="resetSessionMatrix()">Reset Matrix</button><button type="button" class="save" onclick="printFinalTimetable()">🖨 A4 Final Timetable (Landscape)</button><span id="matrixStatus" aria-live="polite"></span></div>
+  <div class="matrixActions"><button type="button" id="applyMatrixButton" class="save" onclick="applySessionMatrix()" disabled>Apply to Timetable</button><button type="button" id="saveMatrixButton" class="print" onclick="saveSessionMatrix()" disabled>Save Matrix Locally</button><button type="button" class="print" onclick="resetSessionMatrix()">Reset Matrix</button><button type="button" class="save" onclick="printFinalTimetable()">🖨 A4 Final Timetable (Landscape)</button><span id="matrixStatus" aria-live="polite"></span></div>
 </section>
 
-<div class="note">Enter a resource title and URL below any session. The resource is saved in this browser and, once the Google Apps Script connector is configured, automatically sent to the linked Google Sheet. <a href="https://docs.google.com/spreadsheets/d/1E7RQRpCT23gRGNda4exqEBbgDdD6vRp0mmuNa1aDFSA/edit?usp=sharing" target="_blank">Open Google Sheet</a>. Click “Generate Current PDF” to create a fresh PDF containing the current resource names as clickable hyperlinks.</div>
+<div class="note">Enter a resource title and URL below any session. Resource links are saved on this device only. The Google Sheet is read-only from this app; use Load from Google Sheet or Refresh Matrix to retrieve the latest sheet data. <a href="https://docs.google.com/spreadsheets/d/1E7RQRpCT23gRGNda4exqEBbgDdD6vRp0mmuNa1aDFSA/edit?usp=sharing" target="_blank">Open Google Sheet</a>. Click “Generate Current PDF” to create a fresh PDF containing the current resource names as clickable hyperlinks.</div>
 </div>
 <script>
 function formatDateForHeader(value){
@@ -364,28 +364,11 @@ function readSessionMatrix(){
  }));
 }
 function saveSessionMatrix(){
- if(matrixSheetLoadState!=='loaded'){
-   document.getElementById('matrixStatus').textContent='Save blocked: a confirmed Google Sheet load is required. Workshop Entries has not been changed.';
-   return;
- }
  const data=readSessionMatrix();
  const dayMeta=getDayMeta();data.forEach(item=>{item.dayDate=dayMeta[item.dayIndex]?.date||'';item.dayName=dayMeta[item.dayIndex]?.dayName||'';item.dayMetaVisible=!!dayMeta[item.dayIndex]?.headerVisible;});
- document.getElementById('matrixStatus').textContent='Saving non-empty changes to protected Workshop Entries…';
- const endpoint=getWebApp();
- if(!endpoint){
-   document.getElementById('matrixStatus').textContent='Save blocked: Google Apps Script URL is unavailable. Workshop Entries was not changed.';
-   return;
- }
- sendToSheet({action:'matrixSave',sessions:data}).then(ok=>{
-   if(ok){
-     document.getElementById('matrixStatus').textContent='Google Sheet confirmed the Matrix save ✓ Reloading master records…';
-     loadSessionMatrixFromSheet();
-   }else{
-     document.getElementById('matrixStatus').textContent='Google Sheet save failed: '+(window.lastSheetWriteMessage||'No server confirmation. Workshop Entries was not intentionally cleared.');
-   }
- }).catch(e=>{
-   document.getElementById('matrixStatus').textContent='Save failed: '+e.message+'. Reload the master sheet before trying again.';
- });
+ localStorage.setItem(MATRIX_KEY,JSON.stringify(data));
+ localStorage.setItem(DAY_META_KEY,JSON.stringify(dayMeta));
+ document.getElementById('matrixStatus').textContent='Saved locally on this device only. No data was sent to Google Sheets.';
 }
 function setMatrixControlsReady(ready){
  const apply=document.getElementById('applyMatrixButton');
@@ -556,14 +539,7 @@ function valid(u){try{const x=new URL(u);return x.protocol==='http:'||x.protocol
 function getWebApp(){return WEBAPP_URL||localStorage.getItem(WEBAPP_KEY)||''}
 function status(msg,ok=false){const el=document.getElementById('sheetStatus');if(el){el.textContent=msg;el.style.color=ok?'#1b6e3a':'#8a5a00'}}
 function setupSheet(){
-  const current=getWebApp();
-  const u=prompt('Paste the Google Apps Script Web App URL ending in /exec.\n\nThis is the connector that writes the timetable resources into your Google Sheet.',current);
-  if(u===null)return;
-  const x=u.trim();
-  if(x && !/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec(?:\?.*)?$/.test(x)){alert('That does not look like a Google Apps Script Web App /exec URL.');return}
-  if(x)localStorage.setItem(WEBAPP_KEY,x); else localStorage.removeItem(WEBAPP_KEY);
-  status(x?'Google Sheet: Connected':'Google Sheet: Not configured',!!x);
-  if(x) syncAllToSheet();
+  status('Google Sheet is read-only from this app. No write operation is available.',false);
 }
 function sheetMeta(k){
  const row=document.getElementById('l-'+k).closest('tr');
@@ -576,38 +552,10 @@ function sheetMeta(k){
  return {date,session:headings[idx-1]||('Session-'+idx),topic,speaker,cellId:k};
 }
 function sendToSheet(payload){
- const endpoint=getWebApp();
- if(!endpoint){status('Google Sheet: Not configured');return Promise.resolve(false)}
- return new Promise(resolve=>{
-   const token='wr_'+Date.now()+'_'+Math.random().toString(36).slice(2);
-   const frame=document.createElement('iframe');
-   const form=document.createElement('form');
-   const field=document.createElement('input');
-   let done=false;
-   frame.name='ziet_write_'+token;
-   frame.style.display='none';
-   form.method='POST';form.action=endpoint;form.target=frame.name;form.style.display='none';
-   field.type='hidden';field.name='payload';
-   field.value=JSON.stringify({...payload,token});
-   form.appendChild(field);
-   function finish(ok,message){
-     if(done)return;done=true;
-     window.lastSheetWriteMessage=message;
-     window.removeEventListener('message',onMessage);
-     if(frame.parentNode)frame.parentNode.removeChild(frame);
-     if(form.parentNode)form.parentNode.removeChild(form);
-     status(message,ok);resolve(ok);
-   }
-   function onMessage(event){
-     const d=event.data;
-     if(!d||d.type!=='ZIET_VP_WRITE'||d.token!==token)return;
-     finish(!!d.ok,d.ok?'Google Sheet: Saved and verified ✓':'Google Sheet: '+(d.error||'Save failed'));
-   }
-   window.addEventListener('message',onMessage);
-   document.body.appendChild(frame);document.body.appendChild(form);
-   form.submit();
-   setTimeout(()=>finish(false,'Google Sheet: No confirmation received; check Apps Script deployment'),30000);
- });
+ // WRITEBACK PERMANENTLY DISABLED IN THIS APP BUILD.
+ // Read operations (action=list and action=matrixList) remain available.
+ status('Read-only mode: Google Sheet writeback is disabled.',false);
+ return Promise.resolve(false);
 }
 function addLink(k){
  const t=document.getElementById('t-'+k),u=document.getElementById('u-'+k);
@@ -649,18 +597,7 @@ function saveAll(){
  localStorage.setItem(KEY,JSON.stringify(data));
 }
 function syncAllToSheet(){
-  const endpoint=getWebApp();
-  if(!endpoint){setupSheet();return}
-  const jobs=[];
-  document.querySelectorAll('[id^="l-"]').forEach(box=>{
-    const k=box.id.substring(2);
-    box.querySelectorAll('a').forEach(a=>jobs.push(syncResource(k,a.textContent,a.href)));
-  });
-  if(!jobs.length){status('Google Sheet: Nothing to sync');return}
-  Promise.all(jobs).then(results=>{
-    const ok=results.every(Boolean);
-    status(ok?'Google Sheet: All '+results.length+' resources saved and verified ✓':'Google Sheet: Some resources failed; please retry',ok);
-  });
+ status('Read-only mode: this app cannot write to the Google Sheet.',false);
 }
 
 function renderSheetResources(items){
@@ -994,8 +931,12 @@ if(registryWorkshopTitleField){
  if(exact)registryWorkshopTitleField.value=exact.title;
 }
 
+function saveAndSync(){
+  saveAll();
+  status('Resources saved on this device only. Google Sheet writeback is disabled.',true);
+}
 function restore(){
-  // Google Sheet is the central database. Load it first on every device/browser.
+  // Google Sheet remains the read-only source for loading timetable resources.
   loadFromSheet();
 }
 
