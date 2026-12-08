@@ -606,7 +606,7 @@ function sendToSheet(payload){
    window.addEventListener('message',onMessage);
    document.body.appendChild(frame);document.body.appendChild(form);
    form.submit();
-   setTimeout(()=>finish(false,'Google Sheet: No confirmation received; check Apps Script deployment'),20000);
+   setTimeout(()=>finish(false,'Google Sheet: No confirmation received; check Apps Script deployment'),30000);
  });
 }
 function addLink(k){
