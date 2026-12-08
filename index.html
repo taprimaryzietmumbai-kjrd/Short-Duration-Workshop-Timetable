@@ -364,11 +364,11 @@ function readSessionMatrix(){
  }));
 }
 function saveSessionMatrix(){
- const data=readSessionMatrix();
- const dayMeta=getDayMeta();data.forEach(item=>{item.dayDate=dayMeta[item.dayIndex]?.date||'';item.dayName=dayMeta[item.dayIndex]?.dayName||'';item.dayMetaVisible=!!dayMeta[item.dayIndex]?.headerVisible;});
- localStorage.setItem(MATRIX_KEY,JSON.stringify(data));
- localStorage.setItem(DAY_META_KEY,JSON.stringify(dayMeta));
- document.getElementById('matrixStatus').textContent='Saved locally on this device only. No data was sent to Google Sheets.';
+ if(matrixSheetLoadState!=='loaded'){document.getElementById('matrixStatus').textContent='Save blocked: load the latest Google Sheet matrix first.';return}
+ const data=readSessionMatrix();const dayMeta=getDayMeta();
+ data.forEach(item=>{item.dayDate=dayMeta[item.dayIndex]?.date||'';item.dayName=dayMeta[item.dayIndex]?.dayName||'';item.dayMetaVisible=!!dayMeta[item.dayIndex]?.headerVisible;});
+ document.getElementById('matrixStatus').textContent='Saving matrix because you requested it…';
+ sendToSheet({action:'matrixSave',sessions:data}).then(ok=>{if(ok){document.getElementById('matrixStatus').textContent='Matrix saved and verified. Reloading Google Sheet master records…';loadSessionMatrixFromSheet();}else document.getElementById('matrixStatus').textContent='Matrix save was not confirmed: '+(window.lastSheetWriteMessage||'Please retry.');});
 }
 function setMatrixControlsReady(ready){
  const apply=document.getElementById('applyMatrixButton');
@@ -552,10 +552,19 @@ function sheetMeta(k){
  return {date,session:headings[idx-1]||('Session-'+idx),topic,speaker,cellId:k};
 }
 function sendToSheet(payload){
- // WRITEBACK PERMANENTLY DISABLED IN THIS APP BUILD.
- // Read operations (action=list and action=matrixList) remain available.
- status('Read-only mode: Google Sheet writeback is disabled.',false);
- return Promise.resolve(false);
+ // Writes are permitted only from explicit user-triggered Save actions.
+ const endpoint=getWebApp();
+ if(!endpoint){status('Google Sheet: Not configured');return Promise.resolve(false)}
+ return new Promise(resolve=>{
+   const token='wr_'+Date.now()+'_'+Math.random().toString(36).slice(2);
+   const frame=document.createElement('iframe');const form=document.createElement('form');const field=document.createElement('input');let done=false;
+   frame.name='ziet_write_'+token;frame.style.display='none';form.method='POST';form.action=endpoint;form.target=frame.name;form.style.display='none';
+   field.type='hidden';field.name='payload';field.value=JSON.stringify({...payload,token});form.appendChild(field);
+   function finish(ok,message){if(done)return;done=true;window.lastSheetWriteMessage=message;window.removeEventListener('message',onMessage);if(frame.parentNode)frame.parentNode.removeChild(frame);if(form.parentNode)form.parentNode.removeChild(form);status(message,ok);resolve(ok)}
+   function onMessage(event){const d=event.data;if(!d||d.type!=='ZIET_VP_WRITE'||d.token!==token)return;finish(!!d.ok,d.ok?'Google Sheet: Saved and verified ✓':'Google Sheet: '+(d.error||'Save failed'))}
+   window.addEventListener('message',onMessage);document.body.appendChild(frame);document.body.appendChild(form);form.submit();
+   setTimeout(()=>finish(false,'Google Sheet: No confirmation received; check Apps Script deployment'),30000);
+ });
 }
 function addLink(k){
  const t=document.getElementById('t-'+k),u=document.getElementById('u-'+k);
@@ -564,7 +573,7 @@ function addLink(k){
  const a=document.createElement('a');a.href=u.value.trim();a.target='_blank';a.rel='noopener';a.textContent=t.value.trim()||u.value.trim();
  bindResourceRow(row,k,a);
  row.appendChild(a);box.appendChild(row);t.value='';u.value='';saveAll();
- syncResource(k,a.textContent,a.href);
+ // No automatic writeback. Use the explicit Save Resources button.
 }
 function syncResource(k,title,url){
  const m=sheetMeta(k); return sendToSheet({action:'upsert',...m,title,url});
@@ -583,11 +592,11 @@ function bindResourceRow(row,k,a){
    const oldResource={...sheetMeta(k),title:oldTitle,url:oldUrl};
    a.textContent=title; a.href=url;
    saveAll();
-   deleteFromSheet(oldResource).then(()=>syncResource(k,title,url));
+   // Queue changes locally; the user chooses when to save them to Google Sheets.
  };
  const remove=document.createElement('button'); remove.className='remove'; remove.textContent='Remove';
  remove.onclick=function(){
-   const resource={...sheetMeta(k),title:a.textContent,url:a.href}; row.remove(); saveAll(); deleteFromSheet(resource);
+   const resource={...sheetMeta(k),title:a.textContent,url:a.href}; row.remove(); saveAll(); queueResourceDelete(resource);
  };
  row.appendChild(edit); row.appendChild(remove);
 }
@@ -596,8 +605,18 @@ function saveAll(){
  document.querySelectorAll('[id^="l-"]').forEach(box=>{data[box.id]=Array.from(box.querySelectorAll('a')).map(a=>({title:a.textContent,url:a.href}));});
  localStorage.setItem(KEY,JSON.stringify(data));
 }
-function syncAllToSheet(){
- status('Read-only mode: this app cannot write to the Google Sheet.',false);
+const PENDING_DELETE_KEY='ZIET_TIMETABLE_PENDING_RESOURCE_DELETES_2026';
+function queueResourceDelete(item){const pending=JSON.parse(localStorage.getItem(PENDING_DELETE_KEY)||'[]');pending.push(item);localStorage.setItem(PENDING_DELETE_KEY,JSON.stringify(pending));}
+async function syncAllToSheet(){
+ const endpoint=getWebApp();if(!endpoint){status('Google Sheet: Not configured');return}
+ status('Saving resources to Google Sheet…');
+ const pending=JSON.parse(localStorage.getItem(PENDING_DELETE_KEY)||'[]');
+ const jobs=pending.map(item=>sendToSheet({action:'delete',...item}));
+ document.querySelectorAll('[id^="l-"]').forEach(box=>{const k=box.id.substring(2);box.querySelectorAll('a').forEach(a=>jobs.push(syncResource(k,a.textContent,a.href)));});
+ if(!jobs.length){status('No resource changes to save.');return}
+ const results=await Promise.all(jobs);
+ if(results.every(Boolean)){localStorage.removeItem(PENDING_DELETE_KEY);status('Resources saved and verified in Google Sheet ✓',true)}
+ else status('Some resource changes were not confirmed. Please retry; no automatic retry will occur.',false);
 }
 
 function renderSheetResources(items){
@@ -931,10 +950,7 @@ if(registryWorkshopTitleField){
  if(exact)registryWorkshopTitleField.value=exact.title;
 }
 
-function saveAndSync(){
-  saveAll();
-  status('Resources saved on this device only. Google Sheet writeback is disabled.',true);
-}
+function saveAndSync(){saveAll();syncAllToSheet();}
 function restore(){
   // Google Sheet remains the read-only source for loading timetable resources.
   loadFromSheet();
