@@ -108,6 +108,7 @@ td{padding:9px;font-size:13px;line-height:1.35}.date{background:#edf3f7;text-ali
 <button class="print" onclick="refreshMatrixData()">↻ Refresh Matrix</button>
 <button class="print" onclick="generateCurrentPDF()">📄 Generate Current PDF</button>
 <button class="print" onclick="printFinalTimetable()">🖨 Print (A4 Landscape)</button>
+<button class="print" onclick="generateCurrentPDF('portrait')">🖨 Print (A4 Portrait)</button>
 
 <button class="print" onclick="clearAll()">↺ Clear Saved Links</button>
 <span id="sheetStatus" style="font-size:11px;font-weight:bold;color:#596773"></span></div>
@@ -480,7 +481,7 @@ function initSessionMatrix(){
 }
 // Initialisation is deferred until the Apps Script connector functions are defined.
 
-function generateCurrentPDF(){
+function generateCurrentPDF(orientation='landscape'){
   saveAll();
   // Print only the session timetable content: session headings and speaker details.
   // Resource panels and their links are deliberately excluded from the PDF.
@@ -494,24 +495,40 @@ function generateCurrentPDF(){
   if(!w){ alert('Please allow pop-ups for this timetable, then try again.'); return; }
 
   const safeTitle = document.getElementById("headerWorkshopTitle").textContent;
+  const isPortrait = orientation === 'portrait';
+  const pageStyles = isPortrait
+    ? `@page{size:A4 portrait;margin:5mm}
+       body{font-family:Arial,sans-serif;color:#18242e;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+       .head{text-align:center;background:#173f63;color:white;padding:5px}
+       .head .hi{font-size:12px;font-weight:700}.head .en{font-size:10px;font-weight:700;margin-top:2px}
+       .head .title{font-size:13px;font-weight:800;margin:4px}.head .small{font-size:9px}
+       table{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:5px}
+       th,td{border:1px solid #8fa2b0;vertical-align:top;overflow-wrap:anywhere}
+       th{background:#20537b;color:white;text-align:center;padding:3px 2px;font-size:7px;line-height:1.1}
+       td{padding:3px 2px;font-size:7px;line-height:1.12}
+       tr{break-inside:avoid;page-break-inside:avoid}
+       th:first-child{width:8%} th:nth-child(2){width:13%} th:nth-child(n+3){width:19.75%}
+       .date{background:#edf3f7;text-align:center;color:#173f63}
+       .topic{font-weight:700;font-size:7.5px;margin-bottom:3px}
+       .speaker{font-size:6.5px;color:#3e4c57}`
+    : `@page{size:A4 landscape;margin:6mm}
+       body{font-family:Arial,sans-serif;color:#18242e;margin:0;zoom:.78;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+       .head{text-align:center;background:#173f63;color:white;padding:8px}
+       .head .hi{font-size:16px;font-weight:700}.head .en{font-size:14px;font-weight:700;margin-top:3px}
+       .head .title{font-size:17px;font-weight:800;margin:7px}.head .small{font-size:12px}
+       table{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:8px}
+       th,td{border:1px solid #8fa2b0;vertical-align:top}
+       th{background:#20537b;color:white;text-align:center;padding:5px;font-size:9px}
+       td{padding:5px;font-size:8px;line-height:1.2}
+       tr{break-inside:avoid;page-break-inside:avoid}
+       th:first-child{width:7%} th:nth-child(2){width:12%} th:nth-child(n+3){width:20.25%}
+       .date{background:#edf3f7;text-align:center;color:#173f63}
+       .topic{font-weight:700;font-size:9.5px;margin-bottom:5px}
+       .speaker{font-size:8.5px;color:#3e4c57}`;
   w.document.write(`<!doctype html><html><head><meta charset="utf-8">
   <title>${safeTitle}</title>
-  <style>
-    @page{size:A4 landscape;margin:6mm}
-    body{font-family:Arial,sans-serif;color:#18242e;margin:0;zoom:.78;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .head{text-align:center;background:#173f63;color:white;padding:8px}
-    .head .hi{font-size:16px;font-weight:700}.head .en{font-size:14px;font-weight:700;margin-top:3px}
-    .head .title{font-size:17px;font-weight:800;margin:7px}.head .small{font-size:12px}
-    table{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:8px}
-    th,td{border:1px solid #8fa2b0;vertical-align:top}
-    th{background:#20537b;color:white;text-align:center;padding:5px;font-size:9px}
-    td{padding:5px;font-size:8px;line-height:1.2}
-    tr{break-inside:avoid;page-break-inside:avoid}
-    th:first-child{width:7%} th:nth-child(2){width:12%} th:nth-child(n+3){width:20.25%}
-    .date{background:#edf3f7;text-align:center;color:#173f63}
-    .topic{font-weight:700;font-size:9.5px;margin-bottom:5px}
-    .speaker{font-size:8.5px;color:#3e4c57}
-  </style></head><body>
+  <style>${pageStyles}
+
   <div class="head">
     <div class="hi">केन्द्रीय विद्यालय संगठन, आंचलिक शिक्षा एवं प्रशिक्षण संस्थान, मुंबई</div>
     <div class="en">KENDRIYA VIDYALAYA SANGATHAN, ZONAL INSTITUTE OF EDUCATION AND TRAINING, MUMBAI</div>
